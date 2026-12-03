@@ -68,7 +68,7 @@ function calcTeklifToplam(t){var ara=(t.satirlar||[]).reduce(function(a,s){retur
 function kategoriSiraIndex(kategori){var list=(state.settings&&state.settings.urunKategoriler)||[];var idx=list.indexOf(kategori||'');return idx===-1?list.length:idx;}
 
 // ════ SÜREÇ GEÇMİŞİ (durum zaman çizelgesi) ════
-const SG_TEKLIF_ETIKET={'Taslak':'Teklif oluşturuldu','İletildi':'Teklif iletildi','Kabul Edildi':'Teklif kabul edildi','Reddedildi':'Teklif reddedildi','Kapandı':'Teklif kapandı','Revize Edildi':'Teklif revize edildi','Siparişe Dönüştü':'Teklif siparişe dönüştü'};
+const SG_TEKLIF_ETIKET={'Taslak':'Teklif oluşturuldu','İletildi':'Teklif iletildi','Kabul Edildi':'Teklif kabul edildi','Reddedildi':'Teklif reddedildi','Kapandı':'Teklif kapandı','Revize Edildi':'Teklif revize edildi','Arşive Alındı':'Arşive alındı','Aktife Alındı':'Aktife alındı','Siparişe Dönüştü':'Teklif siparişe dönüştü'};
 const SG_SERVIS_ETIKET={'Cihaz Kabul':'Cihaz kabul edildi','Arıza Tespitinde':'Arıza tespit edildi','Yanıt Bekleniyor':'Teklif yanıtı bekleniyor','Onarımda':'Onarıma alındı','Teslim Edildi':'Teslim edildi','Reddedildi':'Reddedildi','İşlemsiz İade':'İşlemsiz iade edildi'};
 const SG_TEKLIF_RENK={'Sipariş İptal':'sg-red','Kabul Edildi':'sg-green','Siparişe Dönüştü':'sg-green','Reddedildi':'sg-red'};
 const SG_SERVIS_RENK={'Teslim Edildi':'sg-green','Reddedildi':'sg-red','İşlemsiz İade':'sg-red'};

@@ -575,6 +575,7 @@ async function saveSettings(){
 // ════ CONFIRM DELETE ════
 function confirmDelete(type,id){
   const msgs={servis:'Bu servis kaydını silmek istiyor musunuz? İlişkili teklifler de silinecek.',teklif:'Bu teklifi silmek istiyor musunuz?',siparis:'Bu siparişi silmek istiyor musunuz?',fatura:'Bu faturayı silmek istiyor musunuz?',musteri:'Bu müşteriyi silmek istiyor musunuz?',urun:'Bu ürünü silmek istiyor musunuz?',kullanici:'Bu kullanıcıyı silmek istiyor musunuz?'};
+  if(type==='teklif'){const st=state.teklifler.find(x=>x.id===id);if(st)msgs.teklif='Yalnızca '+st.teklifNo+' silinecek. Onaylıyor musunuz?';}
   showConfirm(msgs[type]||'Emin misiniz?',async function(){
     if(type==='servis'){
       try{await apiDelete('servisler?id='+encodeURIComponent(id));}
@@ -641,12 +642,15 @@ function confirmDeleteBulk(type,ids){
   const endpoints={servis:'servisler',teklif:'teklifler',musteri:'musteriler',urun:'urunler',siparis:'siparisler',fatura:'faturalar'};
   const stateKeys={servis:'servisler',teklif:'teklifler',musteri:'musteriler',urun:'urunler',siparis:'siparisler',fatura:'faturalar'};
   const ep=endpoints[type]; if(!ep)return;
-  showConfirm(ids.length+' kaydı silmek istiyor musunuz?',async function(){
+  const silNolar=type==='teklif'?ids.map(i=>(state.teklifler.find(x=>x.id===i)||{}).teklifNo).filter(Boolean).join(', '):'';
+  showConfirm(silNolar?'Şu '+ids.length+' teklif silinecek: '+silNolar+'. Onaylıyor musunuz?':ids.length+' kaydı silmek istiyor musunuz?',async function(){
     var failed=0;
     for(var i=0;i<ids.length;i++){
       var id=ids[i];
-      try{await apiDelete(ep+'?id='+encodeURIComponent(id));}
+      var bulkRes;
+      try{bulkRes=await apiDelete(ep+'?id='+encodeURIComponent(id));}
       catch(e){failed++;continue;}
+      if(type==='teklif'&&bulkRes)teklifListeBirlestir(bulkRes.guncellenen);
       state[stateKeys[type]]=state[stateKeys[type]].filter(function(x){return x.id!==id;});
       if(type==='servis')state.teklifler=state.teklifler.filter(function(t){return t.servisId!==id;});
     }

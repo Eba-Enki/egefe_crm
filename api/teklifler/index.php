@@ -11,7 +11,18 @@ function normalizePortal($value): ?string {
     return in_array($value, ['servis', 'satis', 'ihracat'], true) ? $value : null;
 }
 
+// Arşiv ayrı sütunda değil süreç geçmişinde tutulur: son arşiv olayı belirler, olay yoksa teklif aktiftir
+function teklifArsivde(array $gecmis): bool {
+    $arsivde = false;
+    foreach ($gecmis as $h) {
+        if ($h['durum'] === 'Arşive Alındı') $arsivde = true;
+        elseif ($h['durum'] === 'Aktife Alındı') $arsivde = false;
+    }
+    return $arsivde;
+}
+
 function teklifResponse(PDO $pdo, array $row, ?array $satirlar = null, ?array $durumGecmisi = null): array {
+    $durumGecmisi = $durumGecmisi ?? fetchStatusHistory($pdo, 'teklif', $row['id']);
     return [
         'id'                 => $row['id'],
         'portal'             => $row['portal'],
@@ -53,7 +64,8 @@ function teklifResponse(PDO $pdo, array $row, ?array $satirlar = null, ?array $d
         'olusturanEmail'     => $row['olusturan_email'] ?? null,
         'olusturanTelefon'   => $row['olusturan_telefon'] ?? null,
         'olusturmaTarihi'    => $row['created_at'],
-        'durumGecmisi'       => $durumGecmisi ?? fetchStatusHistory($pdo, 'teklif', $row['id']),
+        'durumGecmisi'       => $durumGecmisi,
+        'arsivde'            => $row['portal'] !== 'servis' && teklifArsivde($durumGecmisi),
         'yaklasikMaliyet'    => !empty($row['ym_id']) ? ['id' => $row['ym_id'], 'numara' => $row['ym_numara']] : null,
     ];
 }
@@ -240,6 +252,31 @@ switch ($method) {
 
     case 'PUT':
         $input = json_decode(file_get_contents('php://input'), true) ?? [];
+        // Elle arşive alma / aktife alma (tekli veya toplu)
+        if (isset($input['arsivIds'])) {
+            $ids = array_values(array_unique(array_map('strval', (array)$input['arsivIds'])));
+            $hedef = !empty($input['arsiv']);
+            $pdo->beginTransaction();
+            try {
+                $q = $pdo->prepare('SELECT id, portal FROM quotes WHERE id = ? FOR UPDATE');
+                foreach ($ids as $tid) {
+                    $q->execute([$tid]);
+                    $r = $q->fetch();
+                    if (!$r || $r['portal'] === 'servis') teklifHata($pdo, 404, 'Teklif bulunamadı');
+                    requirePortalAccess($user, $r['portal']);
+                    if (teklifArsivde(fetchStatusHistory($pdo, 'teklif', $tid)) !== $hedef) {
+                        logStatusHistory($pdo, 'teklif', $tid, $hedef ? 'Arşive Alındı' : 'Aktife Alındı', $user['id']);
+                    }
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                $pdo->rollBack();
+                throw $e;
+            }
+            echo json_encode(['guncellenen' => teklifleriGetir($pdo, $ids)]);
+            break;
+        }
+
         $id = (string)($input['id'] ?? '');
         $kurum = trim((string)($input['kurum'] ?? ''));
         if ($id === '' || $kurum === '') {
@@ -257,9 +294,14 @@ switch ($method) {
             exit;
         }
         requirePortalAccess($user, $existing['portal']);
-        // Satış ve ihracatta arşivdeki sürümler salt okunurdur; değişiklik için revize alınır
-        if ($existing['portal'] !== 'servis' && !in_array($existing['durum'], ACIK_DURUMLAR, true)) {
-            teklifHata($pdo, 409, 'Arşivdeki teklif değiştirilemez. Değişiklik için revize alın.');
+        // Satış ve ihracatta sonuçlanmış veya arşive alınmış teklif salt okunurdur
+        if ($existing['portal'] !== 'servis') {
+            if (!in_array($existing['durum'], ACIK_DURUMLAR, true)) {
+                teklifHata($pdo, 409, 'Sonuçlanmış teklif değiştirilemez. Değişiklik için revize alın.');
+            }
+            if (teklifArsivde(fetchStatusHistory($pdo, 'teklif', $id))) {
+                teklifHata($pdo, 409, 'Arşivdeki teklif değiştirilemez. Önce aktife alın.');
+            }
         }
 
         $satirlar = satirlarFromInput($input, $existing['portal']);
@@ -344,7 +386,7 @@ switch ($method) {
                         logStatusHistory($pdo, 'teklif', $r['id'], $eski, $user['id']);
                         $acilan[] = $r['id'];
                     } else {
-                        // Arşivdeki sürüm silindi: hiçbir şey açılmaz, bağ bir sonraki sürüme geçer
+                        // Sonuçlanmış sürüm silindi: hiçbir şeyin durumu değişmez, bağ bir sonraki sürüme geçer
                         $pdo->prepare('UPDATE quotes SET yerine_gecen_id = ? WHERE id = ?')->execute([$existing['yerine_gecen_id'], $r['id']]);
                     }
                 }

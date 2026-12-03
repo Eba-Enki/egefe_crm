@@ -10,7 +10,7 @@
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jspdf.plugin.autotable.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
-<link rel="stylesheet" href="styles.css?v=24">
+<link rel="stylesheet" href="styles.css?v=25">
 </head>
 <body>
 
@@ -2008,6 +2008,7 @@
     <div class="modal-footer">
       <button class="btn-icon" id="td-delete-btn" style="color:var(--red);margin-right:auto" title="Sil" onclick="deleteCurrentTeklif()"><i class="ti ti-trash"></i></button>
       <button class="btn btn-ghost" onclick="closeModal('modal-teklif-detay')">Kapat</button>
+      <button class="btn btn-ghost" id="td-arsiv-btn" style="display:none" onclick="arsivleCurrentTeklif()">Arşive Al</button>
       <button class="btn btn-ghost" id="td-revize-btn" style="display:none" onclick="revizeTeklif(state.activeTeklifId)">Revize Et</button>
       <button class="btn btn-amber" id="td-edit-btn" onclick="editCurrentTeklif()">Düzenle</button>
       <button class="btn btn-primary" onclick="printCurrentTeklif()">PDF İndir</button>
@@ -2057,17 +2058,17 @@
 <div id="toast-container"></div>
 
 <script src="js/api.js?v=2"></script>
-<script src="js/state.js?v=14"></script>
+<script src="js/state.js?v=15"></script>
 <script src="js/auth.js?v=16"></script>
 <script src="js/sistem.js?v=3"></script>
-<script src="js/ui.js?v=30"></script>
+<script src="js/ui.js?v=31"></script>
 <script src="js/dashboard.js?v=7"></script>
 <script src="js/servis.js?v=13"></script>
-<script src="js/teklif.js?v=21"></script>
+<script src="js/teklif.js?v=22"></script>
 <script src="js/ihracat.js?v=3"></script>
 <script src="js/yaklasik-maliyet.js?v=1"></script>
 <script src="js/tutanak.js?v=6"></script>
-<script src="js/musteri.js?v=17"></script>
+<script src="js/musteri.js?v=18"></script>
 <script src="js/export.js?v=6"></script>
 <script src="js/satis.js?v=22"></script>
 <script src="js/stok.js?v=13"></script>

@@ -347,6 +347,7 @@ async function renderSfSurecGecmisi(s){
 }
 function goTeklifForm(editId,servisId){
   if(state.currentUser?.rol==='izleyici'){toast('Yetki yok.','error');return}
+  if(editId&&teklifKilitli(state.teklifler.find(x=>x.id===editId))){toast('Arşivdeki teklif değiştirilemez. Değişiklik için revize alın.','error');return}
   if(currentPortal==='ihracat')return goIhrTeklifForm(editId);
   document.getElementById('tf-edit-id').value=editId||'';
   document.getElementById('tf-title').textContent=editId?'Teklif Düzenle':'Yeni Teklif Hazırla';

@@ -62,7 +62,7 @@ async function quickSiparisDurumChange(sid,yeni){
   if(!updated)return;
   if(yeni==='İptal'&&tekId&&oncekiDurum!=='İptal'){
     var ti=state.teklifler.findIndex(function(x){return x.id===tekId;});
-    if(ti>=0)state.teklifler[ti].durum='Reddedildi';
+    if(ti>=0)teklifYerelDurum(state.teklifler[ti],'Reddedildi','Sipariş İptal');
   }
   renderSiparisler();
   toast('Sipariş durumu: '+yeni,'success');
@@ -553,7 +553,7 @@ async function saveSiparisForm(){
   if(!state.siparisler)state.siparisler=[];
   state.siparisler.push(res.siparis);
   var ti=state.teklifler.findIndex(function(x){return x.id===teklifId;});
-  if(ti>=0)state.teklifler[ti].durum='Siparişe Dönüştü';
+  if(ti>=0)teklifYerelDurum(state.teklifler[ti],'Siparişe Dönüştü');
   toast('Sipariş oluşturuldu: '+res.siparis.siparisNo,'success');
   showPage('siparisler');
 }

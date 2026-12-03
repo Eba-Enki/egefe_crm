@@ -10,7 +10,7 @@
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jspdf.plugin.autotable.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
-<link rel="stylesheet" href="styles.css?v=23">
+<link rel="stylesheet" href="styles.css?v=24">
 </head>
 <body>
 
@@ -2015,6 +2015,15 @@
   </div>
 </div>
 
+<!-- ── MODAL: TEKLİF REVİZE ── -->
+<div class="modal-overlay" id="modal-revize">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title" id="rev-title">Revize Al</span><button class="close-btn" onclick="closeModal('modal-revize')">✕</button></div>
+    <div class="modal-body" id="rev-body"></div>
+    <div class="modal-footer"><button class="btn btn-ghost" onclick="closeModal('modal-revize')">Vazgeç</button><button class="btn btn-primary" id="rev-ok-btn" onclick="revizeOnayla()">Revize Oluştur</button></div>
+  </div>
+</div>
+
 <!-- ── MODAL: SERVİS DETAY ── -->
 <div class="modal-overlay" id="modal-servis-detay">
   <div class="modal modal-lg modal-preview">
@@ -2048,19 +2057,19 @@
 <div id="toast-container"></div>
 
 <script src="js/api.js?v=2"></script>
-<script src="js/state.js?v=13"></script>
+<script src="js/state.js?v=14"></script>
 <script src="js/auth.js?v=16"></script>
 <script src="js/sistem.js?v=3"></script>
-<script src="js/ui.js?v=29"></script>
-<script src="js/dashboard.js?v=6"></script>
+<script src="js/ui.js?v=30"></script>
+<script src="js/dashboard.js?v=7"></script>
 <script src="js/servis.js?v=13"></script>
-<script src="js/teklif.js?v=20"></script>
+<script src="js/teklif.js?v=21"></script>
 <script src="js/ihracat.js?v=3"></script>
 <script src="js/yaklasik-maliyet.js?v=1"></script>
 <script src="js/tutanak.js?v=6"></script>
-<script src="js/musteri.js?v=16"></script>
+<script src="js/musteri.js?v=17"></script>
 <script src="js/export.js?v=6"></script>
-<script src="js/satis.js?v=21"></script>
+<script src="js/satis.js?v=22"></script>
 <script src="js/stok.js?v=13"></script>
 <script src="js/referans.js?v=3"></script>
 <script src="js/tedarik.js?v=5"></script>

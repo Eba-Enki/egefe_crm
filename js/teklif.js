@@ -172,6 +172,79 @@ function getTeklifArsivDurumlari(){
   if(currentPortal==='ihracat')return['Kabul Edildi','Reddedildi','Revize Edildi'];
   return['Reddedildi','Kapandı'];
 }
+// ════ TEKLİF AİLESİ ════
+// Aile = ilk teklif + tüm revizeleri. Ailede açık sürüm varsa Aktif'te, yoksa Arşiv'de tek satır görünür.
+const REVIZE_DURUMLARI=['İletildi','Revize Edildi','Siparişe Dönüştü','Kabul Edildi','Reddedildi'];
+function teklifKokId(t){return t.parentId||t.id;}
+function teklifArsivde(t){return getTeklifArsivDurumlari().includes(t.durum);}
+function teklifKilitli(t){return !!t&&currentPortal!=='servis'&&teklifArsivde(t);}
+function teklifRevizeEdilebilir(t){return currentPortal!=='servis'&&state.currentUser?.rol!=='izleyici'&&REVIZE_DURUMLARI.includes(t.durum);}
+function _teklifSirala(a,b){return(b.revizyonNo||0)-(a.revizyonNo||0)||new Date(b.olusturmaTarihi)-new Date(a.olusturmaTarihi);}
+// [{kok, surumler (yeniden eskiye), acik, lider}] — lider: en yeni açık sürüm, yoksa en yeni sürüm
+function teklifAileleri(liste){
+  const m=new Map();
+  (liste||[]).forEach(function(t){const k=teklifKokId(t);if(!m.has(k))m.set(k,[]);m.get(k).push(t);});
+  return[...m.entries()].map(function([kok,s]){
+    const surumler=s.slice().sort(_teklifSirala);
+    const acik=surumler.filter(function(t){return!teklifArsivde(t);});
+    return{kok,surumler,acik,lider:acik[0]||surumler[0]};
+  });
+}
+function teklifListeBirlestir(liste){
+  (liste||[]).forEach(function(t){const i=state.teklifler.findIndex(x=>x.id===t.id);if(i>=0)state.teklifler[i]=t;});
+}
+// Sunucunun sipariş işleminde yaptığı durum değişikliğini ekrandaki kayda yansıtır
+function teklifYerelDurum(t,durum,olay){
+  t.durum=durum;
+  const d=new Date(),p=n=>String(n).padStart(2,'0');
+  t.durumGecmisi=(t.durumGecmisi||[]).concat({durum:olay||durum,tarih:d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()),kullaniciAd:(state.currentUser||{}).ad||''});
+}
+const _acikAileler=new Set();
+function toggleTeklifAile(kok){if(_acikAileler.has(kok))_acikAileler.delete(kok);else _acikAileler.add(kok);renderTeklifler();}
+function bulkToggleAile(kok,checked){
+  const s=_bulkSet('teklifArsiv');
+  (_bulkVisible['teklifArsiv']||[]).forEach(function(id){
+    const t=state.teklifler.find(x=>x.id===id);
+    if(t&&teklifKokId(t)===kok){if(checked)s.add(id);else s.delete(id);}
+  });
+  renderTeklifler();
+}
+function teklifSiparisi(t){return(state.siparisler||[]).find(function(s){return s.teklifId===t.id;});}
+function _tkLink(t){return'<a href="#" class="tk-link" onclick="event.preventDefault();event.stopPropagation();openTeklifDetay(\''+t.id+'\')">'+esc(t.teklifNo)+'</a>';}
+// Süreç geçmişi: durum kayıtları + revize bağlantıları (iki yönlü) + sipariş numarası
+function teklifGecmisi(t){
+  const hepsi=state.teklifler;
+  const sp=currentPortal==='satis'?teklifSiparisi(t):null;
+  const spEk=sp?' → '+sp.siparisNo:'';
+  const gecen=t.yerineGecenId?hepsi.find(x=>x.id===t.yerineGecenId):null;
+  const kayitlar=t.durumGecmisi||[];
+  // Son "Revize Edildi" kaydı, yerine geçen sürüm biliniyorsa bağlantılı satırla gösterilir
+  let sonRev=-1;kayitlar.forEach(function(h,i){if(h.durum==='Revize Edildi')sonRev=i;});
+  const items=[];
+  kayitlar.forEach(function(h,i){
+    const it={tip:'teklif',durum:h.durum,tarih:h.tarih,meta:h.kullaniciAd||''};
+    if(i===0&&h.durum==='Taslak'&&(t.kaynakNo||t.parentId)){
+      const kay=hepsi.find(x=>x.id===t.kaynakId),kok=hepsi.find(x=>x.id===t.parentId);
+      if(t.kaynakNo)it.baslikHtml=(kay?_tkLink(kay):esc(t.kaynakNo))+' üzerinden revize edilerek oluşturuldu';
+      else it.baslikHtml=(kok?_tkLink(kok):'İlk teklif')+' ailesinin revizesi olarak oluşturuldu';
+      const yerine=hepsi.filter(x=>x.yerineGecenId===t.id&&x.id!==t.kaynakId);
+      if(yerine.length)it.metaHtml='Yerine geçtiği sürüm: '+yerine.map(_tkLink).join(', ')+(h.kullaniciAd?' · '+esc(h.kullaniciAd):'');
+    }else if(i===sonRev&&gecen){
+      if(gecen.kaynakId===t.id)it.baslikHtml='Revize edildi → '+_tkLink(gecen);
+      else it.baslikHtml='Yerine '+_tkLink(gecen)+' geçti';
+    }else if(h.durum==='Siparişe Dönüştü')it.baslikHtml='Siparişe dönüştü'+esc(spEk);
+    else if(h.durum==='Sipariş İptal')it.baslikHtml='Sipariş iptal edildi'+esc(spEk);
+    items.push(it);
+  });
+  // Arşivdeyken bu sürümden alınan revizeler (kendi durumu değişmediği için geçmiş kaydı yoktur)
+  hepsi.forEach(function(x){
+    if(x.kaynakId!==t.id||(gecen&&x.id===gecen.id))return;
+    const ilk=(x.durumGecmisi||[])[0]||{};
+    items.push({tip:'teklif',durum:'Revize Edildi',tarih:ilk.tarih||x.olusturmaTarihi,meta:ilk.kullaniciAd||'',baslikHtml:'Revize edildi → '+_tkLink(x)});
+  });
+  return items.sort(function(a,b){return String(a.tarih).localeCompare(String(b.tarih));});
+}
+
 let teklifTab='aktif';
 function switchTeklifTab(tab){
   teklifTab=tab;
@@ -182,19 +255,18 @@ function switchTeklifTab(tab){
 }
 function renderTeklifler(){
   const tl=state.teklifler;
-  const arsivDurumlar=getTeklifArsivDurumlari();
-  const aktif=tl.filter(t=>!arsivDurumlar.includes(t.durum));
-  const arsiv=tl.filter(t=>arsivDurumlar.includes(t.durum));
+  const aileler=teklifAileleri(tl);
+  const aktif=aileler.filter(a=>a.acik.length);
+  const arsiv=aileler.filter(a=>!a.acik.length);
   var aktifCntEl=document.getElementById('tab-teklif-aktif-count');
   var arsivCntEl=document.getElementById('tab-teklif-arsiv-count');
   if(aktifCntEl)aktifCntEl.textContent=aktif.length;
   if(arsivCntEl)arsivCntEl.textContent=arsiv.length;
   const isArsiv=teklifTab==='arsiv';
   const tabTl=isArsiv?arsiv:aktif;
-  const isSatisPortal=currentPortal==='satis';
-  const taslaklar=isSatisPortal?aktif.filter(t=>t.durum==='Taslak'):aktif.filter(t=>t.durum==='Taslak');
-  const iletilenler=aktif.filter(t=>t.durum==='İletildi');
-  const re=arsiv.filter(t=>t.durum==='Reddedildi');
+  const taslaklar=aktif.filter(a=>a.acik.some(t=>t.durum==='Taslak'));
+  const iletilenler=aktif.filter(a=>a.acik.some(t=>t.durum==='İletildi'));
+  const re=arsiv.filter(a=>a.lider.durum==='Reddedildi');
   var tsEl=document.getElementById('teklif-stats');
   if(tsEl)tsEl.innerHTML=`
     <div class="stat-card"><div class="stat-label">Toplam Teklif</div><div class="stat-value" style="color:var(--accent)">${aktif.length}</div></div>
@@ -212,12 +284,15 @@ function renderTeklifler(){
   var fD2=(document.getElementById('tf-f-durum')||{}).value||'';
   var fTS2=(document.getElementById('tf-f-ts')||{}).value||'';
   var fTE2=(document.getElementById('tf-f-te')||{}).value||'';
-  var filtTl2=tabTl.filter(function(t){
+  var surumUyar=function(t){
     return(!fK2||(t.kurum||'').toLowerCase().includes(fK2.toLowerCase()))
       &&(!fTN||(t.teklifNo||'').toLowerCase().includes(fTN.toLowerCase()))
       &&(!fSeri||(t.seriNo||'').toLowerCase().includes(fSeri.toLowerCase()))
       &&(!fD2||t.durum===fD2)&&(!fTS2||t.teklifTarihi>=fTS2)&&(!fTE2||t.teklifTarihi<=fTE2);
-  });
+  };
+  // Aile, sürümlerinden biri filtreye uyuyorsa listelenir
+  var filtreVar=!!(fK2||fTN||fSeri||fD2||fTS2||fTE2);
+  var filtTl2=tabTl.filter(function(a){return a.surumler.some(surumUyar);});
   var fcEl=document.getElementById('teklif-filter-count');
   if(fcEl)fcEl.textContent=filtTl2.length!==tabTl.length?filtTl2.length+'/'+tabTl.length+' teklif':tabTl.length+' teklif';
   var newTH=JSON.stringify([fK2,fTN,fSeri,fD2,fTS2,fTE2,teklifTab]);if(newTH!==_teklifFilterHash){tekliflerPage=1;_teklifFilterHash=newTH;}
@@ -228,7 +303,7 @@ function renderTeklifler(){
   if(sfSeriEl)sfSeriEl.style.display=currentPortal==='servis'?'':'none';
   var canBulk=isArsiv&&canEdit;
   if(!isArsiv) bulkClear('teklifArsiv');
-  bulkSetVisible('teklifArsiv',filtTl2.map(function(t){return t.id;}));
+  bulkSetVisible('teklifArsiv',isArsiv?[].concat.apply([],filtTl2.map(function(a){return a.surumler.map(function(t){return t.id;});})):[]);
   var thCheck=document.getElementById('th-teklif-check');
   if(thCheck){
     thCheck.style.display=canBulk?'':'none';
@@ -241,23 +316,41 @@ function renderTeklifler(){
   if(bulkBarEl)bulkBarEl.innerHTML=selCount>0
     ?'<button class="btn btn-danger btn-sm" onclick="confirmDeleteBulk(\'teklif\',bulkSelectedIds(\'teklifArsiv\'))"><i class="ti ti-trash"></i> Seçilenleri Sil</button>'
     :'';
-  var sortedTl=[...filtTl2].sort((a,b)=>new Date(b.olusturmaTarihi)-new Date(a.olusturmaTarihi));
+  var sonTarih=function(a){return Math.max.apply(null,a.surumler.map(function(t){return new Date(t.olusturmaTarihi).getTime()||0;}));};
+  var sortedTl=[...filtTl2].sort((a,b)=>sonTarih(b)-sonTarih(a));
   var pagedTl=sortedTl.slice((tekliflerPage-1)*PAGE_SIZE,tekliflerPage*PAGE_SIZE);
   renderPagination('teklif-pagination',tekliflerPage,filtTl2.length,'setTekliflerPage');
-  tbody.innerHTML=pagedTl.map(t=>`<tr style="cursor:pointer" onclick="openTeklifDetay('${t.id}')">
-    ${canBulk?`<td onclick="event.stopPropagation()"><input type="checkbox" ${bulkIsChecked('teklifArsiv',t.id)?'checked':''} onchange="bulkToggleRow('teklifArsiv','${t.id}','renderTeklifler')"></td>`:''}
-    <td style="text-align:center"><span class="kn-badge" style="border:none;background:transparent;padding:0">${esc(t.teklifNo)}</span></td>
+  // aile verilirse üst satır, verilmezse açılan aile içindeki sürüm satırı
+  var satir=function(t,aile){
+    var cok=aile&&aile.surumler.length>1;
+    var acikMi=cok&&aileAcik(aile);
+    var cb='';
+    if(canBulk){
+      var ids=cok?aile.surumler.map(function(x){return x.id;}):[t.id];
+      var isaretli=ids.every(function(x){return bulkIsChecked('teklifArsiv',x);});
+      cb=`<td onclick="event.stopPropagation()"><input type="checkbox" ${isaretli?'checked':''} onchange="${cok?`bulkToggleAile('${aile.kok}',this.checked)`:`bulkToggleRow('teklifArsiv','${t.id}','renderTeklifler')`}"></td>`;
+    }
+    return`<tr class="${aile?'':'tk-surum'}" style="cursor:pointer" onclick="openTeklifDetay('${t.id}')">
+    ${cb}
+    <td style="text-align:center">${cok?`<button class="btn-icon tk-ac" aria-expanded="${acikMi}" title="${acikMi?'Sürümleri gizle':'Sürümleri göster'}" onclick="event.stopPropagation();toggleTeklifAile('${aile.kok}')"><i class="ti ti-chevron-${acikMi?'down':'right'}"></i></button>`:''}<span class="kn-badge" style="border:none;background:transparent;padding:0">${esc(t.teklifNo)}</span>${cok?`<div class="tk-alt">${aile.surumler.length} sürüm${aile.acik.length>1?' · '+aile.acik.length+' açık':''}</div>`:''}${!aile&&t.kaynakNo?`<div class="tk-alt">← ${esc(t.kaynakNo)}</div>`:''}</td>
     <td class="td-mono" style="color:var(--text2);text-align:center">${fmtDate(t.teklifTarihi)}</td>
-    <td style="font-weight:500;max-width:220px;white-space:normal;word-break:break-word">${esc(t.kurum||'—')}</td>
+    <td style="font-weight:500;max-width:220px;white-space:normal;word-break:break-word">${aile?esc(t.kurum||'—'):`<span class="tk-alt">${(t.satirlar||[]).length} kalem</span>`}</td>
     <td style="font-family:'DM Mono',monospace;color:var(--amber);font-size:12px;text-align:right">${fmtParaBirimi(calcTeklifToplam(t),t.paraBirimi)}</td>
     <td style="text-align:center"><span class="badge ${TSD[t.durum]||'badge-sf'}">${esc(t.durum)}</span>${getRedBilgi(t)?'<span title="'+esc(getRedBilgi(t).neden)+'" style="margin-left:6px;font-size:10px;color:var(--text3);cursor:help">📋</span>':''}</td>
     ${showTemsilci?`<td style="font-size:12px;color:var(--text3);text-align:center">${esc(t.sorumlu||'—')}</td>`:''}
     <td style="text-align:right"><div class="action-row" onclick="event.stopPropagation()">
+      ${teklifRevizeEdilebilir(t)?`<button class="btn-icon" title="Revize Et" style="color:var(--amber)" onclick="revizeTeklif('${t.id}')"><i class="ti ti-versions"></i></button>`:''}
       ${canEdit&&currentPortal!=='servis'&&t.durum==='Taslak'?`<button class="btn-icon" title="Müşteriye İlet" style="color:var(--teal)" onclick="teklifGonder('${t.id}')"><i class="ti ti-send"></i></button>`:''}
       ${canEdit&&(currentPortal==='servis'||t.durum==='İletildi')?`<button class="btn-icon" title="Durum Değiştir" style="color:var(--accent)" onclick="showTeklifDurumMenu('${t.id}',this)"><i class="ti ti-loader"></i></button>`:''}
       ${canEdit&&currentPortal==='satis'&&t.durum==='İletildi'?`<button class="btn-icon" title="Sipariş Oluştur" style="color:var(--purple)" onclick="goSiparisForm('${t.id}')"><i class="ti ti-cube-send"></i></button>`:''}
     </div></td>
-  </tr>`).join('');
+  </tr>`;
+  };
+  // Aranan sürüm üst satırda değilse aile kendiliğinden açılır
+  var aileAcik=function(a){return _acikAileler.has(a.kok)||(filtreVar&&!surumUyar(a.lider));};
+  tbody.innerHTML=pagedTl.map(function(a){
+    return satir(a.lider,a)+(a.surumler.length>1&&aileAcik(a)?a.surumler.slice().reverse().map(function(t){return satir(t,null);}).join(''):'');
+  }).join('');
 }
 function teklifGonder(id){
   showConfirm('Teklif müşteriye iletildi olarak işaretlensin mi?',async function(){
@@ -294,9 +387,9 @@ function openTeklifDetay(id){
   var _kw=document.getElementById('td-kayitno-wrap');
   if(_kw)_kw.style.display=currentPortal==='servis'?'':'none';
   document.getElementById('td-kayitno').textContent=t.kayitNo||'—';
-  var _eb=document.getElementById('td-edit-btn');if(_eb)_eb.style.display=canEdit?'':'none';
+  var _eb=document.getElementById('td-edit-btn');if(_eb)_eb.style.display=(canEdit&&!teklifKilitli(t))?'':'none';
   var _db=document.getElementById('td-delete-btn');if(_db)_db.style.display=canEdit?'':'none';
-  var _rb=document.getElementById('td-revize-btn');if(_rb)_rb.style.display=(canEdit&&currentPortal!=='servis'&&t.durum==='İletildi')?'':'none';
+  var _rb=document.getElementById('td-revize-btn');if(_rb)_rb.style.display=teklifRevizeEdilebilir(t)?'':'none';
   document.getElementById('td-body').innerHTML=`
     ${canEdit&&currentPortal==='servis'&&t.durum==='İletildi'?`<div style="display:flex;gap:8px;margin-bottom:14px"><button class="btn btn-green btn-sm" onclick="changeTeklifDurum('${t.id}','Kabul Edildi');closeModal('modal-teklif-detay')">✓ Kabul Et</button><button class="btn btn-danger btn-sm" onclick="changeTeklifDurum('${t.id}','Reddedildi');closeModal('modal-teklif-detay')">✕ Reddet</button></div>`:''}
     <div class="pd-contact" style="grid-template-columns:2fr 1fr 1.5fr">
@@ -333,7 +426,7 @@ function openTeklifDetay(id){
     </div>
     <div class="pd-section">
       <div class="pd-section-title">Süreç Geçmişi</div>
-      ${sgBuildItemsHtml((t.durumGecmisi||[]).map(function(h){return{tip:'teklif',durum:h.durum,tarih:h.tarih,showTag:false};}))}
+      ${sgBuildItemsHtml(teklifGecmisi(t))}
     </div>
     ${t.notlar?`<div class="pd-section"><div class="pd-section-title">Notlar</div><div class="pd-notes">${esc(t.notlar)}</div></div>`:''}
   `;
@@ -358,38 +451,89 @@ function openTeklifDetay(id){
 function editCurrentTeklif(){closeModal('modal-teklif-detay');if(state.activeTeklifId)goTeklifForm(state.activeTeklifId)}
 function printCurrentTeklif(){if(state.activeTeklifId)printTeklifById(state.activeTeklifId)}
 function deleteCurrentTeklif(){if(!state.activeTeklifId)return;closeModal('modal-teklif-detay');confirmDelete('teklif',state.activeTeklifId);}
+// ════ REVİZE ════
+var _revKaynakId='',_revAcikIds=[],_revKayit=false;
+function _revNorm(s){return String(s||'').trim().toLocaleLowerCase('tr-TR').replace(/\s+/g,' ');}
+function _revParam(s){return(s.seciliParametreler||[]).map(p=>typeof p==='string'?p:(p.ad||'')).map(_revNorm).sort().join('|');}
+// Kaynak kalemin ailede verilmiş (iptal olmayan) siparişleri: [{surumNo, siparisNo, miktar, birim}]
+function _revSiparisleri(kalem,satirlar,surumler){
+  const ad=_revNorm(kalem.aciklama);if(!ad)return[];
+  // Aynı ad birden çok kalemde geçiyorsa parametreler de eşleşmeli
+  const tekrar=satirlar.filter(x=>_revNorm(x.aciklama)===ad).length>1;
+  const out=[];
+  (state.siparisler||[]).forEach(function(sp){
+    if(sp.durum==='İptal')return;
+    const t=surumler.find(x=>x.id===sp.teklifId);if(!t)return;
+    (sp.satirlar||[]).forEach(function(k){
+      if(_revNorm(k.aciklama)!==ad||(tekrar&&_revParam(k)!==_revParam(kalem)))return;
+      out.push({surumNo:t.teklifNo,siparisNo:sp.siparisNo,miktar:k.miktar,birim:k.birim});
+    });
+  });
+  return out;
+}
 async function revizeTeklif(id){
-  const t=state.teklifler.find(x=>x.id===id);if(!t||t.durum!=='İletildi')return;
-  const baseNo=t.teklifNo.replace(/-R\d+$/,'');
-  const esc2=baseNo.replace(/[-[\]{}()*+?.,\\^$|#\s]/g,'\\$&');
-  const maxRevNo=state.teklifler.reduce(function(mx,x){const m=x.teklifNo.match(new RegExp('^'+esc2+'-R(\\d+)$'));return m?Math.max(mx,parseInt(m[1])):mx;},0);
-  const newTeklifNo=baseNo+'-R'+(maxRevNo+1);
-  showConfirm('"'+t.teklifNo+'" revizyonu oluşturulsun mu? Mevcut teklif "Revize Edildi" olarak arşive taşınacak.',async function(){
-    const prevDurum='İletildi';
-    const updated=await updateTeklifDurum(id,{durum:'Revize Edildi'});
-    if(!updated)return;
-    const payload={
-      teklifNo:newTeklifNo,parentId:t.parentId||id,revizyonNo:maxRevNo+1,
-      musteriId:t.musteriId,kurum:t.kurum,ilgiliKisi:t.ilgiliKisi,telefon:t.telefon,email:t.email,
-      teklifTarihi:today(),gecerlilikTarihi:t.gecerlilikTarihi,notlar:t.notlar,
-      paraBirimi:t.paraBirimi,odemeKosulu:t.odemeKosulu,vade:t.vade,kdvOran:t.kdvOran,
-      teslimat:t.teslimat,incoterm:t.incoterm,teslimYeri:t.teslimYeri,bankaHesabi:t.bankaHesabi,
-      satirlar:JSON.parse(JSON.stringify(t.satirlar||[])),sorumlu:t.sorumlu,temsilciKullanici:t.temsilciKullanici||'',
-      portal:currentPortal,durum:'Taslak'
-    };
-    try{
-      const res=await apiPost('teklifler',payload);
-      state.teklifler.push(res.teklif);
-      closeModal('modal-teklif-detay');
-      renderTeklifler();renderDashboard();
-      toast('Revizyon oluşturuldu: '+newTeklifNo,'success');
-      goTeklifForm(res.teklif.id);
-    }catch(e){
-      await updateTeklifDurum(id,{durum:prevDurum});
-      const ri=state.teklifler.findIndex(x=>x.id===id);if(ri>=0)state.teklifler[ri].durum=prevDurum;
-      toast(e.message||'Revizyon oluşturulamadı.','error');
-    }
-  },{title:'Revizyon Oluştur',okText:'Revize Et',okClass:'btn-primary'});
+  const t=state.teklifler.find(x=>x.id===id);if(!t||!teklifRevizeEdilebilir(t))return;
+  let uyari='';
+  if(currentPortal==='satis'){
+    try{const r=await apiGet('siparisler');state.siparisler=r.siparisler||[];}
+    catch(e){uyari='Sipariş bilgisi alınamadı. Daha önce sipariş edilen kalemler işaretlenmemiş olabilir.';}
+  }
+  const surumler=state.teklifler.filter(x=>teklifKokId(x)===teklifKokId(t));
+  const acik=surumler.filter(x=>x.id!==t.id&&!teklifArsivde(x)).sort(_teklifSirala);
+  _revKaynakId=id;_revAcikIds=acik.map(x=>x.id);
+  document.getElementById('rev-title').textContent=t.teklifNo+' üzerinden revize al';
+  const satirlar=t.satirlar||[];
+  document.getElementById('rev-body').innerHTML=
+    '<p class="rev-not">'+(t.durum==='İletildi'
+      ?'<b>'+esc(t.teklifNo)+'</b> "Revize Edildi" olarak arşive geçecek.'
+      :'<b>'+esc(t.teklifNo)+'</b> arşivde kalacak, durumu değişmeyecek.')+'</p>'
+    +(uyari?'<p class="rev-uyari">'+esc(uyari)+'</p>':'')
+    +'<div class="rev-baslik">Yeni revizeye alınacak kalemler</div>'
+    +'<div class="rev-liste">'+satirlar.map(function(s,i){
+      const sp=currentPortal==='satis'?_revSiparisleri(s,satirlar,surumler):[];
+      const alt=(s.seciliParametreler||[]).map(p=>typeof p==='string'?p:(p.ad||'')).filter(Boolean).join(', ');
+      return'<label class="rev-kalem"><input type="checkbox" class="rev-cb" value="'+i+'"'+(sp.length?'':' checked')+'><span class="rev-ad">'
+        +(s.urunKodu?esc(s.urunKodu)+' · ':'')+esc(s.aciklama||'—')+(alt?' <span class="rev-alt">('+esc(alt)+')</span>':'')
+        +sp.map(o=>'<span class="rev-siparis">'+esc(o.surumNo)+' ile sipariş edildi: '+esc(o.siparisNo)+' ('+o.miktar+' '+esc(o.birim)+')</span>').join('')
+        +'</span><span class="rev-mik">'+s.miktar+' '+esc(s.birim)+'</span></label>';
+    }).join('')+'</div>'
+    +(acik.length?'<div class="rev-baslik">Açık başka sürüm var: '+acik.map(x=>esc(x.teklifNo)+' ('+esc(x.durum)+')').join(', ')+'</div>'
+      +'<label class="rev-kalem"><input type="radio" name="rev-acik" value="yerine"><span class="rev-ad">Yeni revize açık sürümün yerine geçsin<span class="rev-alt rev-blok">Açık sürüm arşive gider.</span></span></label>'
+      +'<label class="rev-kalem"><input type="radio" name="rev-acik" value="birlikte"><span class="rev-ad">Hepsi açık kalsın<span class="rev-alt rev-blok">Müşteriye birden fazla seçenek sunulacaksa.</span></span></label>':'');
+  openModal('modal-revize');
+}
+async function revizeOnayla(){
+  if(_revKayit)return;
+  const t=state.teklifler.find(x=>x.id===_revKaynakId);if(!t)return;
+  const secili=[...document.querySelectorAll('#rev-body .rev-cb:checked')].map(c=>parseInt(c.value));
+  if((t.satirlar||[]).length&&!secili.length)return toast('En az bir kalem seçin.','error');
+  let yerineGecen=[];
+  if(_revAcikIds.length){
+    const r=document.querySelector('input[name="rev-acik"]:checked');
+    if(!r)return toast('Açık sürüm için bir seçenek işaretleyin.','error');
+    if(r.value==='yerine')yerineGecen=_revAcikIds;
+  }
+  const payload={
+    kaynakId:t.id,yerineGecen:yerineGecen,
+    musteriId:t.musteriId,kurum:t.kurum,ilgiliKisi:t.ilgiliKisi,telefon:t.telefon,email:t.email,
+    teklifTarihi:today(),gecerlilikTarihi:t.gecerlilikTarihi,notlar:t.notlar,
+    paraBirimi:t.paraBirimi,odemeKosulu:t.odemeKosulu,vade:t.vade,kdvOran:t.kdvOran,
+    teslimat:t.teslimat,incoterm:t.incoterm,teslimYeri:t.teslimYeri,bankaHesabi:t.bankaHesabi,
+    satirlar:JSON.parse(JSON.stringify((t.satirlar||[]).filter((s,i)=>secili.includes(i)))),
+    sorumlu:t.sorumlu,temsilciKullanici:t.temsilciKullanici||'',portal:currentPortal
+  };
+  _revKayit=true;
+  const btn=document.getElementById('rev-ok-btn');if(btn)btn.disabled=true;
+  try{
+    const res=await apiPost('teklifler',payload);
+    state.teklifler.push(res.teklif);
+    teklifListeBirlestir(res.guncellenen);
+    closeModal('modal-revize');closeModal('modal-teklif-detay');
+    renderTeklifler();renderDashboard();
+    toast('Revize oluşturuldu: '+res.teklif.teklifNo,'success');
+    goTeklifForm(res.teklif.id);
+  }catch(e){toast(e.message||'Revize oluşturulamadı.','error');}
+  finally{_revKayit=false;if(btn)btn.disabled=false;}
 }
 
 // ════ PDF ════

@@ -43,10 +43,11 @@ function _barRow(label,cnt,total,hex){
 // ═══ YURTDIŞI SATIŞ ═══
 function _dbIhracat(tl, mus, now){
   var guncel   = tl.filter(function(t){return t.durum!=='Revize Edildi';});
+  var liderler = teklifAileleri(tl).map(function(a){return a.lider;});
   var acik     = guncel.filter(function(t){return ['Taslak','İletildi'].includes(t.durum);});
   var kabul    = guncel.filter(function(t){return t.durum==='Kabul Edildi';});
   var red      = guncel.filter(function(t){return t.durum==='Reddedildi';});
-  var buAy     = guncel.filter(function(t){
+  var buAy     = liderler.filter(function(t){
     var d=new Date(t.teklifTarihi||t.olusturmaTarihi);
     return d.getMonth()===now.getMonth() && d.getFullYear()===now.getFullYear();
   });
@@ -211,6 +212,8 @@ function _dbServis(s, tl, mus, now, thisMonth, thisYear){
 
 // ═══ SATIŞ PAZARLAMAportalı ═══
 function _dbSatis(tl, sps, fts, mus, now, thisMonth, thisYear){
+  // Her teklif ailesi (ilk teklif + revizeleri) bir teklif sayılır
+  tl = teklifAileleri(tl).map(function(a){return a.lider;});
   var onayBekl   = tl.filter(function(t){return t.durum==='Taslak';});
   var aktivSp    = sps.filter(function(s){return ['Hazırlanıyor','Kısmi Teslimat'].includes(s.durum);});
   var odenmemis  = fts.filter(function(f){return f.durum==='Ödenmedi';});
@@ -233,7 +236,8 @@ function _dbSatis(tl, sps, fts, mus, now, thisMonth, thisYear){
     'Taslak':           '#64748b',
     'İletildi':         '#f59e0b',
     'Siparişe Dönüştü': '#3d9bc4',
-    'Reddedildi':       '#f87171'
+    'Reddedildi':       '#f87171',
+    'Revize Edildi':    '#a78bfa'
   };
   var tsg = Object.entries(THEX)
     .map(function(e){return{d:e[0],c:e[1],cnt:tl.filter(function(t){return t.durum===e[0];}).length};})

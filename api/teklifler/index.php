@@ -43,6 +43,9 @@ function teklifResponse(PDO $pdo, array $row, ?array $satirlar = null, ?array $d
         'durum'              => $row['durum'],
         'redNedeni'          => $row['red_nedeni'],
         'parentId'           => $row['parent_id'],
+        'kaynakId'           => $row['kaynak_id'] ?? null,
+        'kaynakNo'           => $row['kaynak_no'] ?? null,
+        'yerineGecenId'      => $row['yerine_gecen_id'] ?? null,
         'revizyonNo'         => (int)($row['revizyon_no'] ?? 0),
         'satirlar'           => $satirlar ?? fetchSatirlar($pdo, $row['id']),
         'olusturanKullanici' => $row['olusturan_kullanici'],
@@ -53,6 +56,48 @@ function teklifResponse(PDO $pdo, array $row, ?array $satirlar = null, ?array $d
         'durumGecmisi'       => $durumGecmisi ?? fetchStatusHistory($pdo, 'teklif', $row['id']),
         'yaklasikMaliyet'    => !empty($row['ym_id']) ? ['id' => $row['ym_id'], 'numara' => $row['ym_numara']] : null,
     ];
+}
+
+// İstemcinin listesini tazelemesi için değişen tekliflerin güncel hâli
+function teklifleriGetir(PDO $pdo, array $ids): array {
+    $out = [];
+    $stmt = $pdo->prepare(TEKLIF_SELECT . ' WHERE q.id = ?');
+    foreach ($ids as $tid) {
+        $stmt->execute([$tid]);
+        $r = $stmt->fetch();
+        if ($r) $out[] = teklifResponse($pdo, $r);
+    }
+    return $out;
+}
+
+function teklifHata(PDO $pdo, int $kod, string $mesaj): void {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    http_response_code($kod);
+    echo json_encode(['error' => $mesaj]);
+    exit;
+}
+
+// Revize isteğini doğrular ve aileyi kilitler → [kokId, teklifNo, revizyonNo, kaynakSatiri, yerineGecilecekSatirlar]
+function revizeHazirla(PDO $pdo, string $kaynakId, string $portal, array $yerineGecen): array {
+    $q = $pdo->prepare('SELECT id, parent_id FROM quotes WHERE id = ? AND portal = ?');
+    $q->execute([$kaynakId, $portal]);
+    $k = $q->fetch();
+    if (!$k || !in_array($portal, ['satis', 'ihracat'], true)) teklifHata($pdo, 404, 'Revize alınacak teklif bulunamadı');
+    $kokId = $k['parent_id'] ?? $k['id'];
+    $q = $pdo->prepare('SELECT * FROM quotes WHERE id = ? OR parent_id = ? FOR UPDATE');
+    $q->execute([$kokId, $kokId]);
+    $aile = array_column($q->fetchAll(), null, 'id');
+    $kaynak = $aile[$kaynakId] ?? null;
+    if (!$kaynak || !in_array($kaynak['durum'], REVIZE_DURUMLARI, true)) teklifHata($pdo, 409, 'Bu durumdaki tekliften revize alınamaz');
+    $kokNo = isset($aile[$kokId]) ? $aile[$kokId]['teklif_no'] : preg_replace('/-R\d+$/', '', $kaynak['teklif_no']);
+    [$no, $rev] = sonrakiRevize($pdo, $kokNo);
+    $degisecek = [];
+    foreach ($aile as $r) {
+        $kaynakMi = $r['id'] === $kaynakId && $r['durum'] === 'İletildi';
+        $secilenMi = in_array($r['id'], $yerineGecen, true) && in_array($r['durum'], ACIK_DURUMLAR, true);
+        if ($kaynakMi || $secilenMi) $degisecek[] = $r;
+    }
+    return [$kokId, $no, $rev, $kaynak, $degisecek];
 }
 
 // Yurtdışı teklif alanları [incoterm, teslim_yeri, banka_hesabi]; diğer portallarda NULL
@@ -125,19 +170,26 @@ switch ($method) {
             ? trim((string)$input['teklifNo'])
             : nextTeklifNo($pdo, $portal);
         $satirlar = satirlarFromInput($input, $portal);
+        $kaynakId = strOrNull($input['kaynakId'] ?? null);
         $kdvOran = ($portal !== 'ihracat' && in_array((int)($input['kdvOran'] ?? 0), [0, 10, 20], true)) ? (int)($input['kdvOran'] ?? 0) : 0;
         [$incoterm, $teslimYeri, $bankaJson] = ihracatAlanlari($input, $portal);
-        // Revizyonda ana teklifin temsilcisi (yetkisi sonradan kalkmış olsa bile) aynen aktarılır
+        // Revizede kaynak teklifin temsilcisi (yetkisi sonradan kalkmış olsa bile) aynen aktarılır
         $parentRow = null;
-        if ($parentId !== null) {
+        $temsilciKaynak = $kaynakId ?? $parentId;
+        if ($temsilciKaynak !== null) {
             $ps = $pdo->prepare('SELECT temsilci_kullanici, sorumlu FROM quotes WHERE id = ?');
-            $ps->execute([$parentId]);
+            $ps->execute([$temsilciKaynak]);
             $parentRow = $ps->fetch() ?: null;
         }
         [$temsilciId, $sorumlu] = temsilciCoz($pdo, $input, $portal, $user, $parentRow);
 
         $pdo->beginTransaction();
         try {
+            $kaynak = null;
+            $degisecek = [];
+            if ($kaynakId !== null) {
+                [$parentId, $teklifNo, $revizyonNo, $kaynak, $degisecek] = revizeHazirla($pdo, $kaynakId, $portal, array_map('strval', (array)($input['yerineGecen'] ?? [])));
+            }
             $stmt = $pdo->prepare('INSERT INTO quotes (id, portal, teklif_no, parent_id, revizyon_no, musteri_id, servis_id, kayit_no, seri_no, kurum, ilgili_kisi, telefon, email, teklif_tarihi, gecerlilik_tarihi, notlar, para_birimi, odeme_kosulu, vade, kdv_oran, teslimat, incoterm, teslim_yeri, banka_hesabi, sorumlu, temsilci_kullanici, durum, olusturan_kullanici) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $stmt->execute([
                 $id, $portal, $teklifNo, $parentId, $revizyonNo,
@@ -167,6 +219,13 @@ switch ($method) {
             ]);
             replaceSatirlar($pdo, $id, $satirlar);
             logStatusHistory($pdo, 'teklif', $id, 'Taslak', $user['id']);
+            if ($kaynak) {
+                $pdo->prepare('UPDATE quotes SET kaynak_id = ?, kaynak_no = ? WHERE id = ?')->execute([$kaynakId, $kaynak['teklif_no'], $id]);
+                foreach ($degisecek as $d) {
+                    $pdo->prepare("UPDATE quotes SET durum = 'Revize Edildi', yerine_gecen_id = ?, yerine_onceki_durum = ? WHERE id = ?")->execute([$id, $d['durum'], $d['id']]);
+                    logStatusHistory($pdo, 'teklif', $d['id'], 'Revize Edildi', $user['id']);
+                }
+            }
             $pdo->commit();
         } catch (Throwable $e) {
             $pdo->rollBack();
@@ -176,7 +235,7 @@ switch ($method) {
         $stmt = $pdo->prepare(TEKLIF_SELECT . ' WHERE q.id = ?');
         $stmt->execute([$id]);
         http_response_code(201);
-        echo json_encode(['teklif' => teklifResponse($pdo, $stmt->fetch())]);
+        echo json_encode(['teklif' => teklifResponse($pdo, $stmt->fetch()), 'guncellenen' => teklifleriGetir($pdo, array_column($degisecek, 'id'))]);
         break;
 
     case 'PUT':
@@ -198,6 +257,10 @@ switch ($method) {
             exit;
         }
         requirePortalAccess($user, $existing['portal']);
+        // Satış ve ihracatta arşivdeki sürümler salt okunurdur; değişiklik için revize alınır
+        if ($existing['portal'] !== 'servis' && !in_array($existing['durum'], ACIK_DURUMLAR, true)) {
+            teklifHata($pdo, 409, 'Arşivdeki teklif değiştirilemez. Değişiklik için revize alın.');
+        }
 
         $satirlar = satirlarFromInput($input, $existing['portal']);
         $kdvOran = ($existing['portal'] !== 'ihracat' && in_array((int)($input['kdvOran'] ?? 0), [0, 10, 20], true)) ? (int)($input['kdvOran'] ?? 0) : 0;
@@ -257,7 +320,7 @@ switch ($method) {
             exit;
         }
 
-        $check = $pdo->prepare('SELECT portal FROM quotes WHERE id = ?');
+        $check = $pdo->prepare('SELECT portal, durum, yerine_gecen_id FROM quotes WHERE id = ?');
         $check->execute([$id]);
         $existing = $check->fetch();
         if (!$existing) {
@@ -267,8 +330,32 @@ switch ($method) {
         }
         requirePortalAccess($user, $existing['portal']);
 
-        $pdo->prepare('DELETE FROM quotes WHERE id = ?')->execute([$id]);
-        echo json_encode(['ok' => true]);
+        $acilan = [];
+        $pdo->beginTransaction();
+        try {
+            if ($existing['portal'] !== 'servis') {
+                $q = $pdo->prepare("SELECT id, yerine_onceki_durum FROM quotes WHERE yerine_gecen_id = ? AND durum = 'Revize Edildi'");
+                $q->execute([$id]);
+                foreach ($q->fetchAll() as $r) {
+                    if (in_array($existing['durum'], ACIK_DURUMLAR, true)) {
+                        // Açık revize silindi: yerini aldığı sürüm önceki durumuna döner
+                        $eski = enumOrDefault($r['yerine_onceki_durum'], ACIK_DURUMLAR, 'İletildi');
+                        $pdo->prepare('UPDATE quotes SET durum = ?, yerine_gecen_id = NULL, yerine_onceki_durum = NULL WHERE id = ?')->execute([$eski, $r['id']]);
+                        logStatusHistory($pdo, 'teklif', $r['id'], $eski, $user['id']);
+                        $acilan[] = $r['id'];
+                    } else {
+                        // Arşivdeki sürüm silindi: hiçbir şey açılmaz, bağ bir sonraki sürüme geçer
+                        $pdo->prepare('UPDATE quotes SET yerine_gecen_id = ? WHERE id = ?')->execute([$existing['yerine_gecen_id'], $r['id']]);
+                    }
+                }
+            }
+            $pdo->prepare('DELETE FROM quotes WHERE id = ?')->execute([$id]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+        echo json_encode(['ok' => true, 'guncellenen' => teklifleriGetir($pdo, $acilan)]);
         break;
 
     default:

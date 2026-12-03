@@ -70,10 +70,10 @@ function kategoriSiraIndex(kategori){var list=(state.settings&&state.settings.ur
 // ════ SÜREÇ GEÇMİŞİ (durum zaman çizelgesi) ════
 const SG_TEKLIF_ETIKET={'Taslak':'Teklif oluşturuldu','İletildi':'Teklif iletildi','Kabul Edildi':'Teklif kabul edildi','Reddedildi':'Teklif reddedildi','Kapandı':'Teklif kapandı','Revize Edildi':'Teklif revize edildi','Siparişe Dönüştü':'Teklif siparişe dönüştü'};
 const SG_SERVIS_ETIKET={'Cihaz Kabul':'Cihaz kabul edildi','Arıza Tespitinde':'Arıza tespit edildi','Yanıt Bekleniyor':'Teklif yanıtı bekleniyor','Onarımda':'Onarıma alındı','Teslim Edildi':'Teslim edildi','Reddedildi':'Reddedildi','İşlemsiz İade':'İşlemsiz iade edildi'};
-const SG_TEKLIF_RENK={'Kabul Edildi':'sg-green','Siparişe Dönüştü':'sg-green','Reddedildi':'sg-red'};
+const SG_TEKLIF_RENK={'Sipariş İptal':'sg-red','Kabul Edildi':'sg-green','Siparişe Dönüştü':'sg-green','Reddedildi':'sg-red'};
 const SG_SERVIS_RENK={'Teslim Edildi':'sg-green','Reddedildi':'sg-red','İşlemsiz İade':'sg-red'};
 function sgFmtTarih(t){if(!t)return'';try{return new Date(t.replace(' ','T')).toLocaleDateString('tr-TR');}catch(e){return t;}}
-// items: [{tip:'teklif'|'servis', durum, tarih, showTag, meta}] — süreç geçmişi zaman çizelgesini HTML olarak üretir
+// items: [{tip:'teklif'|'servis', durum, tarih, showTag, meta, baslikHtml?, metaHtml?}] (…Html alanları önceden kaçışlanmış olmalı) — süreç geçmişi zaman çizelgesini HTML olarak üretir
 function sgBuildItemsHtml(items){
   if(!items||!items.length)return'<div class="sg-empty">Henüz kayıtlı bir durum geçmişi yok.</div>';
   return'<div class="sg-timeline">'+items.map(function(it){
@@ -82,8 +82,8 @@ function sgBuildItemsHtml(items){
     var baslik=etiketMap[it.durum]||it.durum;
     var cls=renkMap[it.durum]||'';
     var tagHtml=it.showTag?'<span class="sg-tag sg-tag-'+it.tip+'">'+(it.tip==='teklif'?'Teklif':'Servis')+'</span>':'';
-    var metaHtml=it.meta?'<div class="sg-meta" style="font-size:11.5px;color:var(--text3);margin-top:2px">'+esc(it.meta)+'</div>':'';
-    return'<div class="sg-item '+cls+'"><div class="sg-dot"></div><div class="sg-row"><span class="sg-title">'+esc(baslik)+'</span><span class="sg-date">'+sgFmtTarih(it.tarih)+'</span>'+tagHtml+'</div>'+metaHtml+'</div>';
+    var metaHtml=it.metaHtml?'<div class="sg-meta" style="font-size:11.5px;color:var(--text3);margin-top:2px">'+it.metaHtml+'</div>':it.meta?'<div class="sg-meta" style="font-size:11.5px;color:var(--text3);margin-top:2px">'+esc(it.meta)+'</div>':'';
+    return'<div class="sg-item '+cls+'"><div class="sg-dot"></div><div class="sg-row"><span class="sg-title">'+(it.baslikHtml||esc(baslik))+'</span><span class="sg-date">'+sgFmtTarih(it.tarih)+'</span>'+tagHtml+'</div>'+metaHtml+'</div>';
   }).join('')+'</div>';
 }
 

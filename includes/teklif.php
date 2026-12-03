@@ -5,6 +5,9 @@ declare(strict_types=1);
 
 // Satış: Taslak→İletildi→Siparişe Dönüştü|Reddedildi  /  Servis: +Kabul Edildi+Kapandı
 const DURUM_DEGERLERI = ['Taslak','İletildi','Kabul Edildi','Siparişe Dönüştü','Reddedildi','Kapandı','Revize Edildi'];
+// Açık (üzerinde çalışılan) ve revize alınabilen durumlar — yalnızca satış ve ihracat portalları
+const ACIK_DURUMLAR = ['Taslak','İletildi'];
+const REVIZE_DURUMLARI = ['İletildi','Revize Edildi','Siparişe Dönüştü','Kabul Edildi','Reddedildi'];
 const BIRIM_DEGERLERI = ['Adet','Saat','Gün','Parça'];
 // Yurtdışı Satış Portalı birimleri (PDF İngilizce olduğu için doğrudan İngilizce saklanır)
 const IHRACAT_BIRIMLERI = ['Pcs','Set','Box','Pack','Roll','Meter','Kg','Hour','Day','Lot'];
@@ -132,4 +135,15 @@ function nextTeklifNo(PDO $pdo, string $portal): string {
     $mx = (int)($stmt->fetch()['mx'] ?? 0);
 
     return $prefix . str_pad((string)($mx + 1), $digits, '0', STR_PAD_LEFT);
+}
+
+// Kökün numarasına göre ailedeki bir sonraki revize numarası → [teklif_no, revizyon_no]
+function sonrakiRevize(PDO $pdo, string $kokNo): array {
+    $stmt = $pdo->prepare('SELECT teklif_no FROM quotes WHERE LEFT(teklif_no, ?) = ?');
+    $stmt->execute([mb_strlen($kokNo . '-R', 'UTF-8'), $kokNo . '-R']);
+    $mx = 0;
+    foreach ($stmt->fetchAll() as $r) {
+        if (preg_match('/-R(\d+)$/', (string)$r['teklif_no'], $m) && $r['teklif_no'] === $kokNo . '-R' . $m[1]) $mx = max($mx, (int)$m[1]);
+    }
+    return [$kokNo . '-R' . ($mx + 1), $mx + 1];
 }

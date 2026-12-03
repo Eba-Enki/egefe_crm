@@ -180,6 +180,7 @@ switch ($method) {
 
             if ($teklifId) {
                 $pdo->prepare("UPDATE quotes SET durum = 'Siparişe Dönüştü' WHERE id = ?")->execute([$teklifId]);
+                logStatusHistory($pdo, 'teklif', $teklifId, 'Siparişe Dönüştü', $user['id']);
             }
 
             $pdo->commit();
@@ -244,6 +245,8 @@ switch ($method) {
             $teklifId = strOrNull($input['teklifId'] ?? $existing['teklif_id']);
             if ($teklifId && $durum === 'İptal' && $existing['durum'] !== 'İptal') {
                 $pdo->prepare("UPDATE quotes SET durum = 'Reddedildi' WHERE id = ? AND portal = 'satis'")->execute([$teklifId]);
+                // Yalnızca geçmişte görünür; teklifin durumu Reddedildi olur
+                logStatusHistory($pdo, 'teklif', $teklifId, 'Sipariş İptal', $user['id']);
             }
             // Tüm kalemler teslim+faturalanan tamam ise otomatik Fatura Edildi'ye geç
             if (!in_array($durum, ['İptal','Fatura Edildi'], true)) {
